@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import json
+import logging
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -329,7 +330,7 @@ class SketchEditor(SectionControls, QWidget):
                 self.pad.section = first.preview_outline()
         except (ValueError, RuntimeError):
             # An incomplete section remains editable until preview validates it.
-            pass
+            logging.getLogger(__name__).debug("Incomplete sketch preview", exc_info=True)
         body = None if path else self.previous_body()
         key = (body, self.pad.axes)
         if key != self.reference_key:
