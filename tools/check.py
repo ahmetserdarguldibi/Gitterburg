@@ -19,7 +19,7 @@ PYTHON = ROOT / ".venv/Scripts/python.exe"
 # Each command must also appear in the workflow; main() checks that.
 CHECKS = [
     r".\.venv\Scripts\python.exe -m ruff check .",
-    r".\.venv\Scripts\python.exe -m pytest tests -q",
+    r".\.venv\Scripts\python.exe -m pytest -q",
 ]
 
 
