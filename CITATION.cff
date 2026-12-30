@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use Gitterburg in your research, please cite the version you used."
+type: software
+title: Gitterburg
+authors:
+  - family-names: "G\u00fcldibi"
+    given-names: "Ahmet Serdar"
+repository-code: "https://github.com/ahmetserdarguldibi/Gitterburg"
+license: GPL-3.0-or-later
+abstract: >-
+  Gitterburg is a desktop application for generating, visualizing and
+  exporting lattice structures, triply periodic minimal surfaces (TPMS)
+  and porous geometries. It supports spatial gradients, hybrid structures
+  and region-based generation within imported CAD geometry.
+keywords:
+  - lattice structures
+  - triply periodic minimal surfaces
+  - porous materials
+  - computational geometry
