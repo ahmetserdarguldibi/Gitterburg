@@ -70,7 +70,10 @@ def test_morph_disabled_request_keeps_snapshot_if_live_toggle_changes(monkeypatc
 
 def test_morph_cancellation_between_final_blocks_restores_context():
     reports = []
-    cancelled = lambda: bool(reports)
+
+    def cancelled():
+        return bool(reports)
+
     parameters = replace(MorphParameters(), dimensions=(6., 6., 6.), cell=3.,
                          start=2., end=4., spacing=.4)
     with pytest.raises(GenerationCancelledError):

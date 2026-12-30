@@ -14,7 +14,10 @@ class RustMechTransferMixin:
             text=self._lattice_export_filename("Gitterburg design").rsplit(".", 1)[0])
         if not accepted or not name.strip():
             return
-        action = lambda: self._start_rustmech_transfer(name.strip())
+
+        def action():
+            return self._start_rustmech_transfer(name.strip())
+
         if self._has_independent_step_product():
             action()
         else:

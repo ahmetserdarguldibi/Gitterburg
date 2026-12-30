@@ -31,7 +31,7 @@ dependencies = [
 
 [project.optional-dependencies]
 build = ["pyinstaller>=6.20,<7", "pywin32>=311", "maturin>=1,<2"]
-dev = ["pytest>=8,<10", "ruff>=0.14,<1"]
+dev = ["pytest>=8,<10", "ruff==0.17.8"]
 # Optional JIT acceleration; core kernels retain their NumPy fallback.
 jit = ["numba"]
 cuda = ["cupy-cuda13x>=14.2,<15"]

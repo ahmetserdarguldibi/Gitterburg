@@ -75,6 +75,12 @@ Install pytest (declared in the `dev` extra), then run it from the repository ro
 .\.venv\Scripts\python.exe -m pytest
 ```
 
+Before pushing, run the GitHub checks on a clean copy of the last commit:
+
+```powershell
+python tools/check.py
+```
+
 ## Citation
 
 If you use Gitterburg in your research, cite the version you used. For version `v2026.1.3`, use the following reference.
