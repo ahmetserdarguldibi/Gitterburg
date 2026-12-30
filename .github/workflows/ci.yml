@@ -32,7 +32,7 @@ jobs:
         run: |
           python -m venv .venv
           .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -c "import tomllib; project = tomllib.load(open('pyproject.toml','rb'))['project']; deps = project['dependencies'] + project['optional-dependencies']['dev']; open('ci-requirements.txt','w').write('\n'.join(deps))"
+          .\.venv\Scripts\python.exe -c "import tomllib; project = tomllib.load(open('pyproject.toml','rb'))['project']; deps = project['dependencies'] + project['optional-dependencies']['dev'] + project['optional-dependencies']['build']; open('ci-requirements.txt','w').write('\n'.join(deps))"
           .\.venv\Scripts\python.exe -m pip install -r ci-requirements.txt
           .\.venv\Scripts\python.exe -m pip install maturin pytest ruff
 

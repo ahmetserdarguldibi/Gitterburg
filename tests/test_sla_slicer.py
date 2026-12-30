@@ -586,8 +586,6 @@ def test_bundled_sla_printer_is_available_and_restored(window, tmp_path, monkeyp
 def test_sla_command_exports_current_mesh_in_background(window, tmp_path, monkeypatch):
     import pyvista
 
-    from ui_components import sla_slicer_controls
-
     profile_path = tmp_path / "profile.ini"
     profile_path.write_text(
         "printer_technology = SLA\nprinter_model = SL1S\nsupports_enable = 0\n"
@@ -596,7 +594,6 @@ def test_sla_command_exports_current_mesh_in_background(window, tmp_path, monkey
     )
     destination = tmp_path / "resin part.sl1s"
     monkeypatch.setenv("GITTERBURG_WORK_DIR", str(tmp_path))
-    monkeypatch.setattr(sla_slicer_controls, "find_prusa_executable", lambda *args: Path("prusa-slicer"))
 
     def run(command, work, cancel_check):
         assert (work / "model.stl").stat().st_size > 84
@@ -615,6 +612,8 @@ def test_sla_command_exports_current_mesh_in_background(window, tmp_path, monkey
     monkeypatch.setattr(sla_slicer, "_run_prusa", run)
     select_mode(window, "sla", "SLA")
     controls = window.sla_slicer_controls
+    # The page looks for PrusaSlicer in the background, so do not depend on an installed copy.
+    monkeypatch.setattr(controls, "executable", Path("prusa-slicer"))
     command = window.sticky_generate_btn
     assert command.text() == "Slice"
     assert not command.isEnabled()
