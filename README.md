@@ -1,5 +1,7 @@
 # Gitterburg
 
+[![DOI: 10.5281/zenodo.25790801](https://zenodo.org/badge/DOI/10.5281/zenodo.25790801.svg)](https://doi.org/10.5281/zenodo.25790801)
+
 Gitterburg is a PySide6 desktop application for generating lattice, triply periodic minimal surface (TPMS), and porous structures. It provides parameter controls, interactive 3D visualization, and geometry export for exploring cellular designs.
 
 ## Main features
@@ -72,6 +74,14 @@ Install pytest (declared in the `dev` extra), then run it from the repository ro
 .\.venv\Scripts\python.exe -m pip install "pytest>=8,<10"
 .\.venv\Scripts\python.exe -m pytest
 ```
+
+## Citation
+
+If you use Gitterburg in your research, cite the version you used. For version `v2026.1.3`, use the following reference.
+
+> Güldibi, A. S. (2026). *Gitterburg* (v2026.1.3) [Computer software]. Zenodo. [https://doi.org/10.5281/zenodo.25790802](https://doi.org/10.5281/zenodo.25790802)
+
+To cite Gitterburg across all versions, use [10.5281/zenodo.25790801](https://doi.org/10.5281/zenodo.25790801). Machine-readable citation metadata is available in [CITATION.cff](CITATION.cff).
 
 ## License
 
