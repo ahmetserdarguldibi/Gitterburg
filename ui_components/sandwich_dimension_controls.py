@@ -1,7 +1,7 @@
 """Direct panel dimensions with existing input-state persistence."""
 from math import isfinite
 
-from PySide6.QtCore import QLocale, Qt
+from PySide6.QtCore import QLocale
 from PySide6.QtGui import QDoubleValidator
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QLineEdit, QWidget
 

@@ -46,8 +46,9 @@ class FdmSurfaceEffectTest(unittest.TestCase):
             for across in (0.1, 0.3, 0.5, 0.7, 0.9):
                 x_hits, _ = surface.ray_trace((-1, across, z), (2, across, z))
                 y_hits, _ = surface.ray_trace((across, -1, z), (across, 2, z))
-                np.testing.assert_allclose(x_hits[[0, -1], 0], [0, 1], atol=1e-6)
-                np.testing.assert_allclose(y_hits[[0, -1], 1], [0, 1], atol=1e-6)
+                # VTK's intersection order can vary. Compare the two wall positions.
+                np.testing.assert_allclose(np.sort(x_hits[:, 0])[[0, -1]], [0, 1], atol=1e-6)
+                np.testing.assert_allclose(np.sort(y_hits[:, 1])[[0, -1]], [0, 1], atol=1e-6)
 
         # At the top layer, roads run along Y. The gap is recessed at their seam.
         seam, _ = surface.ray_trace((0.3, 0.5, 2), (0.3, 0.5, 0.8), first_point=True)

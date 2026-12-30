@@ -17,7 +17,8 @@ def test_catalog_preserves_navigation_and_compatibility():
     from ui_components.porous_pages import PorousPageMixin as legacy_pages
     from modules.porous.pages import PorousPageMixin
 
-    assert MAIN_TABS[2] == MAIN_TAB == ("porous", "Porous")
+    assert MAIN_TAB == ("porous", "Porous")
+    assert MAIN_TABS[2:4] == [("morph", "Morph"), MAIN_TAB]
     assert SUB_TABS["porous"] == list(MODES) == [
         "Stochastic Foam", "Gaussian Random Field", "Reaction-Diffusion",
         "Voronoi Cell", "Advanced Voronoi", "Wang Tile",

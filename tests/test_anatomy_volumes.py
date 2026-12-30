@@ -67,6 +67,11 @@ def test_tissue_picker(window, tmp_path, monkeypatch):
     skin = cells["Dermis Arm.l"]
     bone = cells["Ulna.l"].input
     panel.target.setCurrentIndex(panel.target.findData(skin.input))
+    # Allow the queued inspector expansion to finish after picker dismissal.
+    for _ in range(100):
+        if panel.depth_panel.isVisible():
+            break
+        QTest.qWait(10)
     assert panel.depth_panel.isVisible()
     panel.depth_fields[0].setValue(3)
     panel.fields[6].setValue(1)

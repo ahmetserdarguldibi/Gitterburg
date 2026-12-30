@@ -9,7 +9,7 @@ from services.streamed_generation_settings import set_streamed_generation_enable
 
 
 @pytest.mark.parametrize("chunked", [False, True])
-def test_model_workspaces_generate_with_chunked_toggle(window, monkeypatch, chunked):
+def test_model_workspaces_generate_with_chunked_toggle(window, monkeypatch, chunked):  # noqa: F811
     from mode_catalog import NON_GENERATIVE_MODES
     from services.advanced_assembly_constants import generation_mode
 

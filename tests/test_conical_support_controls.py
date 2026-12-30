@@ -12,7 +12,7 @@ from services.conical_supports import SUPPORTS_KEY, add_conical_supports, remove
 
 
 @pytest.mark.parametrize("supports_enabled", [False, True])
-def test_output_menu_exports_surface_with_current_support_state(window, monkeypatch, tmp_path, supports_enabled):
+def test_output_menu_exports_surface_with_current_support_state(window, monkeypatch, tmp_path, supports_enabled):  # noqa: F811
     from ui_components.sticky_actions_bar import STICKY_STL_EXPORT_BUTTON_TEXT
 
     controls = window.conical_supports
@@ -54,7 +54,7 @@ def test_output_menu_exports_surface_with_current_support_state(window, monkeypa
 
 
 @pytest.mark.parametrize("supports_enabled", [False, True])
-def test_step_export_checks_support_state(window, monkeypatch, supports_enabled):
+def test_step_export_checks_support_state(window, monkeypatch, supports_enabled):  # noqa: F811
     controls = window.conical_supports
     tasks = []
     monkeypatch.setattr(window, "_current_export_sources", lambda: (None, None))
@@ -71,7 +71,7 @@ def test_step_export_checks_support_state(window, monkeypatch, supports_enabled)
         controls.timer.stop()
 
 
-def test_toggle_settings_reversible_application_and_deferred_export(window, monkeypatch):
+def test_toggle_settings_reversible_application_and_deferred_export(window, monkeypatch):  # noqa: F811
     controls = window.conical_supports
     source = box()
     window.current_model = source
@@ -131,7 +131,7 @@ def test_toggle_settings_reversible_application_and_deferred_export(window, monk
     controls.timer.stop()
 
 
-def test_stale_support_job_never_replaces_new_product(window, monkeypatch):
+def test_stale_support_job_never_replaces_new_product(window, monkeypatch):  # noqa: F811
     controls = window.conical_supports
     window.current_model = box()
     pending = []
@@ -150,7 +150,7 @@ def test_stale_support_job_never_replaces_new_product(window, monkeypatch):
     controls.timer.stop()
 
 
-def test_enabling_on_beam_preview_requests_a_surface_model(window, monkeypatch):
+def test_enabling_on_beam_preview_requests_a_surface_model(window, monkeypatch):  # noqa: F811
     from dataclasses import replace
 
     controls = window.conical_supports
@@ -165,7 +165,7 @@ def test_enabling_on_beam_preview_requests_a_surface_model(window, monkeypatch):
     controls.timer.stop()
 
 
-def test_delete_only_intercepts_armed_ctrl_click_and_defers_export(window, monkeypatch):
+def test_delete_only_intercepts_armed_ctrl_click_and_defers_export(window, monkeypatch):  # noqa: F811
     controls = window.conical_supports
     controls.section.setChecked(True)
     model = add_conical_supports(box(), controls.options())
@@ -216,7 +216,7 @@ def test_delete_only_intercepts_armed_ctrl_click_and_defers_export(window, monke
     controls.timer.stop()
 
 
-def test_support_section_fits_minimum_and_default_sizes(window, tmp_path):
+def test_support_section_fits_minimum_and_default_sizes(window, tmp_path):  # noqa: F811
     directory = tmp_path / "conical_supports_x"
     directory.mkdir(parents=True, exist_ok=True)
     controls = window.conical_supports
@@ -242,7 +242,7 @@ def test_support_section_fits_minimum_and_default_sizes(window, tmp_path):
     controls.timer.stop()
 
 
-def test_support_settings_persist_and_section_is_shared_across_tabs(window, monkeypatch):
+def test_support_settings_persist_and_section_is_shared_across_tabs(window, monkeypatch):  # noqa: F811
     controls = window.conical_supports
     controls.section.setChecked(True)
     controls.fields["height"].setValue(3.0)

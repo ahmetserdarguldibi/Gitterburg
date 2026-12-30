@@ -9,7 +9,12 @@ on:
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    # The whole suite takes close to an hour on one machine, so four machines share the test files.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -27,7 +32,7 @@ jobs:
         run: |
           python -m venv .venv
           .\.venv\Scripts\python.exe -m pip install --upgrade pip
-          .\.venv\Scripts\python.exe -c "import tomllib; project = tomllib.load(open('pyproject.toml','rb'))['project']; deps = project['dependencies'] + project['optional-dependencies']['dev']; open('ci-requirements.txt','w').write('\n'.join(deps))"
+          .\.venv\Scripts\python.exe -c "import tomllib; project = tomllib.load(open('pyproject.toml','rb'))['project']; deps = project['dependencies'] + project['optional-dependencies']['dev'] + project['optional-dependencies']['build']; open('ci-requirements.txt','w').write('\n'.join(deps))"
           .\.venv\Scripts\python.exe -m pip install -r ci-requirements.txt
           .\.venv\Scripts\python.exe -m pip install maturin pytest ruff
 
@@ -41,4 +46,7 @@ jobs:
         run: .\.venv\Scripts\python.exe -m ruff check .
 
       - name: Tests
-        run: .\.venv\Scripts\python.exe -m pytest tests -q
+        run: |
+          $all = @(Get-ChildItem tests -Recurse -Filter test_*.py | Sort-Object FullName | Resolve-Path -Relative)
+          $files = @(for ($i = ${{ matrix.part }}; $i -lt $all.Count; $i += 4) { $all[$i] })
+          .\.venv\Scripts\python.exe -m pytest -q $files

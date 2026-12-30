@@ -356,7 +356,8 @@ def test_failed_generation_removes_all_temporary_stores(monkeypatch,tmp_path,fai
         if failure == "cache_disk":
             monkeypatch.setattr("services.tiled_model_generation.streamed_field_cache_limit_bytes", lambda: 0)
         monkeypatch.setattr(target,reject)
-    cancel=lambda:failure=="cancel" and bool(reports)
+    def cancel():
+        return failure=="cancel" and bool(reports)
     with pytest.raises(GenerationCancelledError if failure=="cancel" else OSError):
         with use_surface_extractor(ProgressiveSurfaceExtractor(reports.append,cancel,400)):
             generate_model("Normal",dict(BASE),cancel_check=cancel)

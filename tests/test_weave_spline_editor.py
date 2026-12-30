@@ -42,7 +42,10 @@ def test_profile_canvas(window):
     p = e.panel
     plot = p.plot
     QTest.qWait(120)
-    rows = lambda: p.data["sections"]
+
+    def rows():
+        return p.data["sections"]
+
     p.flags["snap"].click()
     QTest.mouseDClick(plot, Qt.LeftButton, pos=plot.point(26, 66).toPoint())
     assert rows()[1][:3] == [25, 65, 65]

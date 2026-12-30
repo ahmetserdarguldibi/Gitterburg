@@ -1,0 +1,5 @@
+# Local builds and GitHub Actions both use this version, so a new Rust release cannot break
+# unchanged code. Raise it deliberately and run `python tools/check.py` afterwards.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"

@@ -131,7 +131,15 @@ def test_interactive_navigation_opens_all_settings_pages(window, monkeypatch):
             QApplication.processEvents()
             page = window.stacked_widget.currentWidget()
             assert mode in window._created_mode_pages, (family, mode)
-            assert isinstance(page, QScrollArea), (family, mode)
+            if family == "weave":
+                from ui_components.weave_workbench import WeaveWorkbench
+                assert isinstance(page, WeaveWorkbench)
+                assert isinstance(page.scroll, QScrollArea)
+                assert page.tree.isVisible()
+                page.choose("network")
+                assert page.properties_panel.isVisible()
+            else:
+                assert isinstance(page, QScrollArea), (family, mode)
             assert page.isVisible(), (family, mode)
             assert window.view_group.isVisible(), (family, mode)
             assert window.status_message_button.isVisible(), (family, mode)

@@ -5,12 +5,12 @@ from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton, QScrollArea
 
-from test_bottom_workbench_layout import window, settle, dispose_window
+from test_bottom_workbench_layout import window, settle, dispose_window  # noqa: F401
 
 
 @pytest.mark.parametrize("size", [(1360, 880), (1120, 700)])
 @pytest.mark.parametrize("language", ["EN", "TR"])
-def test_command_geometry_in_both_languages(window, size, language):
+def test_command_geometry_in_both_languages(window, size, language):  # noqa: F811
     window.resize(*size)
     window.current_language = language
     window.apply_language()
@@ -38,7 +38,7 @@ def test_command_geometry_in_both_languages(window, size, language):
         assert not window.status_stop_button.isVisible()
 
 
-def test_cancel_retains_slot_and_waits_for_worker(window, monkeypatch):
+def test_cancel_retains_slot_and_waits_for_worker(window, monkeypatch):  # noqa: F811
     window.current_language = "EN"
     window.switch_main_tab("lattice")
     window.switch_sub_tab("Normal")
@@ -62,7 +62,7 @@ def test_cancel_retains_slot_and_waits_for_worker(window, monkeypatch):
     assert button.text() == "Generate" and button.isEnabled()
 
 
-def test_escape_in_editor_keeps_local_cancel(window, monkeypatch):
+def test_escape_in_editor_keeps_local_cancel(window, monkeypatch):  # noqa: F811
     from ui_components.custom_widgets import _EditableLabel
     active = [True]
     monkeypatch.setattr(window.generation_lifecycle, "has_active_thread", lambda: active[0])
@@ -82,7 +82,7 @@ def test_escape_in_editor_keeps_local_cancel(window, monkeypatch):
     editor.deleteLater()
 
 
-def test_saved_chunked_and_inspector_survive_reopening(window):
+def test_saved_chunked_and_inspector_survive_reopening(window):  # noqa: F811
     from main_ui import GitterburgApp
     from application_composition import build_default_main_window_dependencies
     from services.region_project import generate_region_model, generate_region_project, replace_region_in_project_model
@@ -109,7 +109,7 @@ def test_saved_chunked_and_inspector_survive_reopening(window):
         window.chunked_generation.button.setChecked(False)
 
 
-def test_fdm_dispatch_through_shared_slot(window, monkeypatch):
+def test_fdm_dispatch_through_shared_slot(window, monkeypatch):  # noqa: F811
     calls = []
     window.switch_main_tab("fdm")
     monkeypatch.setattr(window, "apply_fdm_printing_settings", lambda: calls.append("fdm"))
@@ -119,7 +119,7 @@ def test_fdm_dispatch_through_shared_slot(window, monkeypatch):
 
 
 @pytest.mark.parametrize("family,mode", [("lattice", "Hybrid"), ("tpms", "Custom Field")])
-def test_live_toggle_follows_header_stretch(window, family, mode):
+def test_live_toggle_follows_header_stretch(window, family, mode):  # noqa: F811
     window.switch_main_tab(family)
     window.switch_sub_tab(mode)
     header = window.page_builder._mode_header_layouts[mode]
@@ -128,7 +128,7 @@ def test_live_toggle_follows_header_stretch(window, family, mode):
     assert header.indexOf(live) > stretch
 
 
-def test_multiple_tools_share_sample_selector_row(window):
+def test_multiple_tools_share_sample_selector_row(window):  # noqa: F811
     window.switch_main_tab("multiple")
     settle()
     combo = window.multiple_sample_combo
@@ -136,7 +136,7 @@ def test_multiple_tools_share_sample_selector_row(window):
     assert combo.mapTo(window, QPoint()).y() == window.multiple_chain_button.mapTo(window, QPoint()).y()
 
 
-def test_opacity_filter_only_observes_application_while_open(window):
+def test_opacity_filter_only_observes_application_while_open(window):  # noqa: F811
     from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QWidget
     from ui_components.fusion_pages import _HybridOpacityCloser

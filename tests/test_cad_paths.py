@@ -1,7 +1,6 @@
-import pytest
 from PySide6.QtCore import QPointF
 
-from services.cad_sketch import Feature, apply_feature, volume
+from services.cad_sketch import volume
 from ui_components import cad_sketch_dialog as editor
 
 
