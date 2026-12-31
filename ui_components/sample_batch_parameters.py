@@ -459,13 +459,39 @@ class SampleBatchParameters(QWidget):
         self.density_keys = pair if all(key in keys for key in pair) else ()
         axes = settings.get("axes", {})
         self._expanded = settings.get("doe_sections", {})
+        if "morph_blend_ratio" in keys:
+            fields = list(fields)
+            for i in (1, 2):
+                key = f"morph_weight_{i}"
+                source = owner.input_meta[f"morph_material_{i}"]["row"].findChild(QLineEdit, key)
+                label = self.t(f"Malzeme {i} oranı (%)", f"Material {i} weight (%)")
+                fields.append((key, label, source.text(), source))
         for key, label, value, source in fields:
-            factor = DoeFactor(key, label, value, source, axes.get(key, {}), self.t, self._edited)
+            saved = axes.get(key, {})
+            if key == "morph_phase_target":
+                # Model names can change or coincide across rows. Keep the slot stable.
+                slots = ("Material 1", "Material 2")
+                legacy = {source.itemText(i): slot for i, slot in enumerate(slots)}
+                value = slots[source.currentIndex()]
+                source = copy_editor(source, label)
+                for i, slot in enumerate(slots):
+                    source.setItemText(i, slot)
+                    source.setItemData(i, slot, Qt.ItemDataRole.ToolTipRole)
+                saved = dict(saved)
+                for name in ("fixed", "text"):
+                    if name in saved:
+                        saved[name] = legacy.get(saved[name], saved[name])
+                if "values" in saved:
+                    saved["values"] = [legacy.get(v, v) for v in saved["values"]]
+            factor = DoeFactor(key, label, value, source, saved, self.t, self._edited)
             self.factors[key] = factor
             row = self.variables.rowCount()
             self.variables.insertRow(row)
             self._rows[key] = row
-            factor.fixed_changed = lambda key=key: self._fixed_edited(key)
+            # Inline weights mirror the canonical ratio. Refreshing them must
+            # not trigger another inspector refresh.
+            if not key.startswith("morph_weight_"):
+                factor.fixed_changed = lambda key=key: self._fixed_edited(key)
             factor.variable.toggled.connect(lambda checked, key=key: self.variableEdited.emit(key, checked))
             if factor.menu is None:
                 self.variables.setCellWidget(row, 1, factor.levels)

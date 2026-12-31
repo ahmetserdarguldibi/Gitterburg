@@ -25,6 +25,7 @@ class DoeRenameDialog(QDialog):
         self.original_rule = batch.rule
         self.pickers = []
         self.labels = {}
+        self.titles = {axis.key: axis.label for axis in self.plan.axes}
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
@@ -41,9 +42,18 @@ class DoeRenameDialog(QDialog):
                 if varies != variable:
                     continue
                 value = str(axis.values[0])
-                caption = axis.label if variable else f"{axis.label} - {value[:24]}"
+                if variable and factor is not None and factor.menu is not None:
+                    caption = ", ".join(format(v, ".12g") if isinstance(v, float) else str(v)
+                                        for v in axis.values[:3])
+                    if len(axis.values) > 3:
+                        caption += f" (+{len(axis.values) - 3})"
+                elif variable:
+                    caption = axis.label
+                else:
+                    caption = f"{axis.label} - {value[:24]}"
                 self.labels[axis.key] = caption
                 combo.addItem(caption, axis.key)
+                combo.setItemData(combo.count() - 1, axis.label, Qt.ItemDataRole.ToolTipRole)
             combo.setPlaceholderText(batch.t("Parametre se\xe7in", "Select parameter"))
             combo.setCurrentIndex(-1)
             label = QLabel(title)
@@ -104,13 +114,12 @@ class DoeRenameDialog(QDialog):
 
     def rule(self):
         saved_labels = {field["key"]: field.get("label") for field in self.original_rule.get("fields", [])}
-        factor_labels = {axis.key: axis.label for axis in self.plan.axes}
         keys = [self.order.item(row).data(Qt.ItemDataRole.UserRole) for row in range(self.order.count())]
-        return {**self.original_rule, "fields": [{"key": key, "label": saved_labels.get(key) or factor_labels[key]}
+        return {**self.original_rule, "fields": [{"key": key, "label": saved_labels.get(key) or self.titles[key]}
                                                 for key in keys]}
 
     def refresh(self, *_):
-        rule = self.rule()
+        rule = self.batch.matrix_naming_rule(self.rule())
         used = {field["key"] for field in rule["fields"]}
         for combo, add in self.pickers:
             add.setEnabled(combo.currentData() is not None and combo.currentData() not in used)
@@ -126,6 +135,7 @@ class DoeRenameDialog(QDialog):
         if key not in self.labels:
             return
         item = QListWidgetItem(self.labels[key])
+        item.setToolTip(self.titles[key])
         item.setData(Qt.ItemDataRole.UserRole, key)
         self.order.addItem(item)
         self.order.setCurrentItem(item)

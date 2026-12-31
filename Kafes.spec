@@ -33,8 +33,11 @@ for package in ["vedo", "pyvista", "vtkmodules", "scipy"]:
     hiddenimports += pkg_hidden
 
 datas += collect_data_files("pyvista")
+# rust-numpy 0.21 imports these compatibility modules from native code.
+rust_numpy_imports = ("numpy.core.multiarray", "numpy.core.umath")
 hiddenimports += [
     RUST_ACCELERATION_MODULE_NAME,
+    *rust_numpy_imports,
     "services.region_project_interphase_worker",
     "services.region_project_worker",
 ]
@@ -77,6 +80,9 @@ a = Analysis(
     noarchive=False,
     optimize=0,
 )
+missing = set(rust_numpy_imports).difference(name for name, _, _ in a.pure)
+if missing:
+    raise RuntimeError(f"Missing Rust NumPy modules in application bundle: {sorted(missing)}")
 pyz = PYZ(a.pure)
 
 exe = EXE(

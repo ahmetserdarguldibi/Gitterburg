@@ -37,6 +37,7 @@ jobs:
           .\.venv\Scripts\python.exe -m pip install maturin pytest ruff
 
       - name: Build native acceleration
+        id: native
         run: |
           .\build_rust_acceleration.ps1 `
             -Python (Resolve-Path ".venv\Scripts\python.exe") `
@@ -46,6 +47,7 @@ jobs:
         run: .\.venv\Scripts\python.exe -m ruff check .
 
       - name: Tests
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
         run: |
           $all = @(Get-ChildItem tests -Recurse -Filter test_*.py | Sort-Object FullName | Resolve-Path -Relative)
           $files = @(for ($i = ${{ matrix.part }}; $i -lt $all.Count; $i += 4) { $all[$i] })

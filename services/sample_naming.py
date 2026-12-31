@@ -33,7 +33,7 @@ def sample_name(rule, values):
         value = values[key]
         text = format(value, ".12g") if isinstance(value, float) else str(value).strip()
         text = text.replace(".", rule.get("decimal", "."))
-        if rule.get("labels"):
+        if rule.get("labels") and not field.get("value_only"):
             text = f"{field.get('label', key)}={text}"
         text = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text)
         text = re.sub(r"\s+", "_", text).strip(" .")

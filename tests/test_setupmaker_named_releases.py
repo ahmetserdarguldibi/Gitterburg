@@ -26,6 +26,7 @@ LABELS = ('Tesla 1.5', 'X1.5.1', '\u00d6zel S\u00fcr\u00fcm', 'Tesla "New" \\ Te
     ('Tesla', '', 'Tesla 1.0'), ('', 'tesla', '1.0 tesla'),
     ('', '', '1.0'), ('  ', ' ', '1.0'),
     (' Tesla ', ' Edition ', 'Tesla 1.0 Edition'),
+    ('2026', '', '2026 1.0'), ('Model 3', 'Pro', 'Model 3 1.0 Pro'),
 ])
 def test_composed_release_name_matches_preview_and_build(prefix, suffix, expected):
     assert compose_version_name(prefix, 1, 0, suffix) == expected
@@ -197,6 +198,29 @@ window.suffix.clear()
 assert window.target.text() == "1.1"
 assert window.build_button.isEnabled()
 window.close()
+settings = project / "settings.json"
+data = json.loads(settings.read_text())
+data["root"] = str(project.parent / "old-checkout")
+settings.write_text(json.dumps(data))
+version = project / "version.txt"
+version.write_text("2026 1.7 Pro")
+named = SetupBuilderWindow(project, settings)
+assert named.root() == project.resolve()
+assert (named.prefix.text(), named.major_spin.value(), named.minor_spin.value(),
+        named.suffix.text(), named.target.text()) == ("2026", 1, 7, "Pro", "2026 1.7 Pro")
+named.minor_spin.stepUp()
+assert named.target.text() == "2026 1.8 Pro"
+named.close()
+again = SetupBuilderWindow(project, settings)
+assert again.target.text() == "2026 1.7 Pro"
+assert again.notes.toPlainText() == "Release changes"
+version.write_text("")
+again.refresh()
+assert again.target.text() == "2026 1.7 Pro" and not again.build_button.isEnabled()
+version.write_text("2027 2.0")
+again.refresh()
+assert again.target.text() == "2027 2.0" and again.build_button.isEnabled()
+again.close()
 '''
     # Validation uses a placeholder; the subprocess injects the test interpreter.
     interpreter = tmp_path / '.venv/Scripts/python.exe'

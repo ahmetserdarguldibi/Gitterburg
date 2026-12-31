@@ -60,6 +60,14 @@ class MainWindowNavigationAsyncMixin:
             finished(None)
             return
 
+        from services.tpms_morph_field import MORPH_MODE
+
+        # Morph builds its own material lists and ignores prepared catalog data.
+        # Keep the GUI slices, but do not wait for a free catalog worker.
+        if mode == MORPH_MODE:
+            self._build_mode_page_incrementally(mode, finished, failed)
+            return
+
         from services.mode_page_data import prepare_mode_page_data
 
         structure_family = self.page_builder._family_for_mode(mode)

@@ -13,6 +13,30 @@ from services.morph_porous import POROUS_MORPH
 from services.model_service import generate_model
 
 
+def test_morph_family_selectors(window):
+    from PySide6.QtWidgets import QComboBox
+
+    window.switch_main_tab("morph")
+    first, second = (window.findChild(QComboBox, f"morph_family_{i}") for i in (1, 2))
+    model = window.inputs["morph_material_2"]
+    original = model.currentText()
+    second.setCurrentText("Truss Lattice")
+    assert first.currentText() == "TPMS"
+    assert {model.itemText(i) for i in range(model.count())
+            if not model.view().isRowHidden(i)} == set(LATTICE_FUNCTIONS)
+    model.setCurrentText("FCC")
+    assert window._collect_mode_values(MORPH_MODE)["morph_material_2"] == "FCC"
+    second.setCurrentText("TPMS")
+    assert model.currentText() == original
+    second.setCurrentText("Truss Lattice")
+    assert model.currentText() == "FCC"
+    model.setCurrentText(original)
+    assert second.currentText() == "TPMS"
+    first.setCurrentText("Porous")
+    assert window.inputs["morph_material_1"].currentText() in POROUS_MORPH
+    first.setCurrentText("TPMS")
+
+
 def test_main_morph_tab(window):
     window.switch_main_tab("morph")
     assert window.current_mode == MORPH_MODE
@@ -122,3 +146,31 @@ def test_mixed_porous_export_is_one_closed_body(tmp_path, fixed, chunked):
     finally:
         if chunked:
             _close_morph_storage(model)
+
+
+def test_inline_morph_weights_and_optional_family(window):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QComboBox, QLineEdit
+
+    window.switch_main_tab("morph")
+    family = window.findChild(QComboBox, "morph_family_3")
+    model = window.inputs["morph_material_3"]
+    for name, options in (("TPMS", {"Gyroid"}), ("Truss Lattice", {"BCC"}), ("Porous", POROUS_MORPH)):
+        family.setCurrentText(name)
+        assert all(not model.view().isRowHidden(model.findText(item)) for item in options)
+        assert not model.view().isRowHidden(model.currentIndex())
+    window.inputs["morph_blend_mode"].setCurrentIndex(0)
+    window.inputs["morph_third_ratio"].setText("20")
+    a, b = (window.findChild(QLineEdit, f"morph_weight_{i}") for i in (1, 2))
+    assert a.placeholderText() == "Auto" and not a.text()
+    QTest.keyClicks(a, "30")
+    assert b.text() == "50"
+    params = MorphParameters.from_values(window._collect_mode_values(MORPH_MODE))
+    assert params.fixed_blend and params.blend_ratio == .625 and params.third_ratio == .2
+    b.selectAll()
+    QTest.keyClicks(b, "20")
+    assert a.text() == "60"
+    family.setCurrentText("None")
+    assert model.currentIndex() == 0
+    assert (a.text(), b.text()) == ("75", "25")
+    window.inputs["morph_blend_mode"].setCurrentIndex(0)

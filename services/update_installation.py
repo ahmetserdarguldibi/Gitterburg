@@ -14,6 +14,7 @@ UPDATE_TASK_NAME = "Gitterburg Automatic Update"
 UPDATE_SCRIPT_NAME = "gitterburg_auto_update.ps1"
 UPDATE_STATE_NAME = "update_state.json"
 APPLICATION_FILES = ("Gitterburg.exe", "_internal")
+BUNDLED_SLICERS = ("OrcaSlicer", "PrusaSlicer", "UVtools")
 
 
 def require_application_stopped(target: Path) -> None:
@@ -71,6 +72,8 @@ def _replace_files(staged: Path, target: Path, backup: Path) -> None:
     installed: list[str] = []
     # Move the runtime aside first so a locked extension leaves the executable in place.
     files = tuple(reversed(APPLICATION_FILES))
+    # Older update archives can omit the slicers. Keep existing copies in that case.
+    files += tuple(name for name in BUNDLED_SLICERS if (staged / name).is_dir())
     if (staged / UPDATE_SCRIPT_NAME).is_file():
         files += (UPDATE_SCRIPT_NAME,)
     try:

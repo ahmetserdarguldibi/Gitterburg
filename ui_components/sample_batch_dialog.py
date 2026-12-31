@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from PySide6.QtCore import QAbstractTableModel, QByteArray, QLocale, QModelIndex, QSignalBlocker, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QDoubleValidator, QIcon
+from PySide6.QtGui import QColor, QDesktopServices, QDoubleValidator, QIcon
 from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QProgressBar, QPushButton, QSizePolicy, QSplitter,
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 from ui_components.form_controls import KEEP_FORM_WIDTH
 
-from constants import STICKY_AUTO_MESH_BUTTON_TEXT
+from constants import C_BTN_RED, C_UI_ACCENT_GREEN, STICKY_AUTO_MESH_BUTTON_TEXT
 from services.app_data_paths import app_data_file
 from services.generation_format import GENERATION_FORMATS, STEP_GENERATION_FORMAT
 from services.mesh_auto_spacing_constants import (
@@ -35,7 +35,9 @@ from ui_components.custom_widgets import _NoScrollComboBox
 from ui_components.density_thickness_pair_constants import THICKNESS_SOURCE
 from ui_components.native_workbench import create_mode_stack
 from ui_components.sample_batch_density import dependent_density_values
-from ui_components.sample_batch_inputs import MORPH_MESH_KEY, batch_fields, prepare_sample, sample_auto_mesh_spacing
+from ui_components.sample_batch_inputs import (
+    MORPH_MESH_KEY, batch_fields, inactive_family_keys, morph_weight_values, prepare_sample, sample_auto_mesh_spacing,
+)
 from ui_components.sample_batch_parameters import SampleBatchParameters
 from ui_components.sample_naming import form_fields, naming_context
 from ui_components.sample_naming_styles import doe_stylesheet
@@ -52,6 +54,7 @@ class SampleMatrixModel(QAbstractTableModel):
         self.labels = labels
         self.turkish = turkish
         self.statuses = ["Ready"] * self.rowCount()
+        self._generation_started = False
 
     @property
     def column_keys(self):
@@ -64,7 +67,16 @@ class SampleMatrixModel(QAbstractTableModel):
         return 0 if parent.isValid() else len(self.keys) + 2
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if not index.isValid() or role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+        if not index.isValid():
+            return None
+        if role == Qt.ItemDataRole.BackgroundRole and self._generation_started:
+            status = self.statuses[index.row()]
+            if status == "Generating":
+                return QColor(255, 210, 0, 76)
+            color = QColor(C_UI_ACCENT_GREEN if status == "Saved" else C_BTN_RED)
+            color.setAlpha(48)
+            return color
+        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             return None
         key, row = self.column_keys[index.column()], index.row()
         if key == "_filename":
@@ -89,10 +101,14 @@ class SampleMatrixModel(QAbstractTableModel):
             return "Ad" if self.turkish else "Name"
         return self.labels[key]
 
+    def begin_generation(self):
+        self._generation_started = True
+        self.dataChanged.emit(self.index(0, 0), self.index(self.rowCount() - 1, self.columnCount() - 1),
+                              [Qt.ItemDataRole.BackgroundRole])
+
     def set_status(self, row, status):
         self.statuses[row] = status
-        index = self.index(row, 0)
-        self.dataChanged.emit(index, index)
+        self.dataChanged.emit(self.index(row, 0), self.index(row, self.columnCount() - 1))
 
 
 class SampleBatchDialog(QDialog):
@@ -302,7 +318,10 @@ class SampleBatchDialog(QDialog):
             return
         try:
             values = {key: factor.values()[0] for key, factor in self.parameter_editor.factors.items()
-                      if key not in self._density_pair or key == self._density_source}
+                      if (key not in self._density_pair or key == self._density_source)
+                      and (not key.startswith("morph_weight_") or factor.variable.isChecked())}
+            if self._morph:
+                values.update(morph_weight_values(values))
             for key, value in self._density_deriver()(values).items():
                 self.parameter_editor.show_derived_value(key, value)
         except (ValueError, KeyError):
@@ -623,6 +642,16 @@ class SampleBatchDialog(QDialog):
         self._last_mesh_value = value
         return value
 
+    def matrix_naming_rule(self, rule):
+        # Keep the shared naming preferences intact outside this matrix.
+        inactive = inactive_family_keys(self.owner)
+        choices = {key for key, factor in self.parameter_editor.factors.items()
+                   if factor.variable.isChecked() and factor.menu is not None}
+        return {**rule, "fields": [
+            {**field, "value_only": True} if field["key"] in choices else field
+            for field in rule.get("fields", []) if field["key"] not in inactive
+        ]}
+
     def build_matrix(self):
         try:
             self._check_workspace()
@@ -639,12 +668,34 @@ class SampleBatchDialog(QDialog):
                 except ValueError as error:
                     raise ValueError(f"{label}: {error}") from error
                 axes.append(SampleAxis(key, label, values))
+            weights = []
+            if self._morph:
+                factors = self.parameter_editor.factors
+                for key in ("morph_weight_1", "morph_weight_2"):
+                    factor = factors[key]
+                    if factor.variable.isChecked():
+                        weights.append(SampleAxis(key, factor.label, factor.values()))
+                if len(weights) == 2 and factors["morph_third_ratio"].variable.isChecked():
+                    raise ValueError("Vary at most two material weights.")
+                if weights:
+                    # Cartesian levels are independent. Validate the largest sum up front.
+                    levels = {axis.key: axis.values for axis in axes}
+                    materials = levels["morph_material_3"]
+                    limits = {axis.key: max(axis.values) for axis in weights}
+                    limits["morph_third_ratio"] = max(levels["morph_third_ratio"])
+                    if len(weights) == 2:
+                        limits["morph_material_3"] = "None" if "None" in materials else materials[0]
+                    else:
+                        limits["morph_material_3"] = next((v for v in materials if v != "None"), "None")
+                    morph_weight_values(limits)
+                    axes.extend(weights)
             present = {axis.key for axis in axes}
             axes.append(SampleAxis(self._mesh_key, self.mesh_label.text(), (mesh_value,)))
             present.add(self._mesh_key)
             mesh_keys = {self._mesh_key}
+            matrix_rule = self.matrix_naming_rule(self.rule)
             raw_fields = {key: (label, value) for key, label, value in form_fields(self.owner)}
-            for field in self.rule.get("fields", []):
+            for field in matrix_rule["fields"]:
                 key = field["key"]
                 if key not in present and key in raw_fields:
                     label, value = raw_fields[key]
@@ -658,13 +709,19 @@ class SampleBatchDialog(QDialog):
             density_deriver = self._density_deriver()
             quality = self.mesh_quality.currentData() if automatic else None
             derived_keys = set(self._density_pair) - {self._density_source}
+            if weights:
+                derived_keys.update(("morph_blend_ratio", "morph_blend_mode"))
+                if len(weights) == 2:
+                    derived_keys.add("morph_third_ratio")
             density_control = self._density_control()
             output_format = self.format.currentText()
             if automatic:
                 derived_keys.update(mesh_keys)
 
             def derive_values(values):
-                derived = density_deriver(values) if density_deriver else {}
+                derived = morph_weight_values(values) if weights else {}
+                if density_deriver:
+                    derived.update(density_deriver({**values, **derived}))
                 if automatic:
                     spacing = sample_auto_mesh_spacing(
                         self.owner, self.fields, {**values, **derived}, output_format, quality,
@@ -673,7 +730,7 @@ class SampleBatchDialog(QDialog):
                     derived.update(dict.fromkeys(mesh_keys, spacing))
                 return derived
 
-            self.plan = SamplePlan(axes, self.rule, extension, existing, default_names=True,
+            self.plan = SamplePlan(axes, matrix_rule, extension, existing, default_names=True,
                                    derive_values=derive_values if derived_keys else None, derived_keys=derived_keys)
             self.plan.values(0)
             labels = {axis.key: axis.label for axis in axes}
@@ -782,6 +839,7 @@ class SampleBatchDialog(QDialog):
                 self._paused_previews.append((timer, max(1, timer.remainingTime())))
                 timer.stop()
         self._set_running_controls(True)
+        self.matrix_model.begin_generation()
         self.runningChanged.emit(True)
         QTimer.singleShot(0, self._next_sample)
 

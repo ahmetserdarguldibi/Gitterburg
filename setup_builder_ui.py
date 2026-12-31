@@ -39,6 +39,8 @@ class SetupBuilderWindow(QMainWindow):
         self.legacy_settings_path = None if settings_path else project / "setupmaker_settings.json"
         self.job = None
         self.current_version = ""
+        self._settings = {}
+        self._version_ready = False
         self.job_workspace = None
         self.stop_requested = False
         self.line_buffer = ""
@@ -209,19 +211,50 @@ class SetupBuilderWindow(QMainWindow):
             if not settings.exists() and self.legacy_settings_path is not None:
                 settings = self.legacy_settings_path
             values = json.loads(settings.read_text(encoding="utf-8"))
-            self.project.setText(values.get("root", self.project.text()))
+            if not isinstance(values, dict):
+                return
+            self._settings = values
+            saved = values.get("root")
+            if isinstance(saved, str) and saved and not validate_project(Path(saved)):
+                self.project.setText(saved)
             self.repo.setText(values.get("repo", ""))
             self.notes.setPlainText(values.get("notes", ""))
         except (OSError, ValueError, TypeError, AttributeError):
             pass
 
+    def _save_settings(self, *, release: str = "") -> None:
+        root = str(self.root())
+        values = {**self._settings, "root": root, "repo": self.repo.text().strip(),
+                  "notes": self.notes.toPlainText()}
+        if release:
+            releases = values.get("releases")
+            releases = dict(releases) if isinstance(releases, dict) else {}
+            releases[os.path.normcase(root)] = release
+            values["releases"] = releases
+        if values != self._settings or not self.settings_path.exists():
+            write_json(self.settings_path, values)
+            self._settings = values
+
     def refresh(self) -> None:
         if self.job:
             return
+        self._version_ready = False
         try:
             errors = validate_project(self.root())
             self.health.setText(" | ".join(errors) if errors else "Proje hazır")
-            self.current_version = read_version(self.root())
+            try:
+                self.current_version = read_version(self.root())
+            except (OSError, ValueError):
+                self.current_version = ""
+            self._version_ready = bool(self.current_version)
+            if not self.current_version:
+                releases = self._settings.get("releases")
+                key = os.path.normcase(str(self.root()))
+                cached = releases.get(key) if isinstance(releases, dict) else None
+                self.current_version = cached if isinstance(cached, str) else ""
+                errors.append("Son kaydedilen sürüm gösteriliyor. version.txt dosyasını kontrol edin."
+                              if self.current_version else "Sürüm bilgisi okunamadı.")
+                self.health.setText(" | ".join(errors))
             self._sync_version_parts(self.current_version)
             self.target.setText(self.current_version)
             config = self.root() / "update_publish_config.json"
@@ -229,7 +262,13 @@ class SetupBuilderWindow(QMainWindow):
                 values = json.loads(config.read_text(encoding="utf-8"))
                 repo = values.get("github_repo", "Gitterburg-Releases")
                 self.repo.setText(repo if "/" in repo else f"{values.get('github_owner', 'aserdargl')}/{repo}")
+            if not errors:
+                try:
+                    self._save_settings(release=self.current_version)
+                except OSError as error:
+                    self.health.setText(str(error))
         except (OSError, ValueError, TypeError) as error:
+            self._version_ready = False
             self.current_version = ""
             self.target.clear()
             self.health.setText(str(error))
@@ -243,7 +282,7 @@ class SetupBuilderWindow(QMainWindow):
             valid = False
         else:
             valid = True
-        self.build_button.setEnabled(not self.job and valid and not validate_project(self.root()))
+        self.build_button.setEnabled(not self.job and valid and self._version_ready and not validate_project(self.root()))
 
     def _browse(self) -> None:
         selected = QFileDialog.getExistingDirectory(self, "Kaynak klasörü", self.project.text())
@@ -285,8 +324,7 @@ class SetupBuilderWindow(QMainWindow):
                 self.status.setText(" | ".join(errors))
                 return
             if save_settings:
-                write_json(self.settings_path, {"root": str(self.root()), "repo": self.repo.text().strip(),
-                                                "notes": self.notes.toPlainText()})
+                self._save_settings()
             command = self.build_command(job)
         except OSError as error:
             self._unlock()

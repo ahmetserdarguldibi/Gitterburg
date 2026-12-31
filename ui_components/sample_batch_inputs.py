@@ -9,6 +9,8 @@ from PySide6.QtGui import QDoubleValidator, QIntValidator
 from PySide6.QtWidgets import QCheckBox, QComboBox, QDoubleSpinBox, QLineEdit, QSpinBox
 
 from constants import MESH_UNIT_COMBO_COMPACT_PROPERTY
+from services.lattice_variant_constants import LATTICE_VARIANT_KEY
+from services.node_sphere_constants import NODE_JUNCTION_SHAPE_KEY, NODE_SPHERE_DIAMETER_KEY
 from services.mesh_auto_spacing import auto_mesh_resolution
 from services.mesh_auto_spacing_constants import AUTO_MESH_ACTIVE_KEY, AUTO_MESH_QUALITY_KEY
 from services.multiple_design_constants import MULTIPLE_MODE
@@ -63,6 +65,14 @@ def _region_auto_mesh_spacing(project, quality):
     return min(spacings)
 
 
+def inactive_family_keys(owner):
+    """Shared mode pages keep truss controls registered even on TPMS."""
+    if getattr(owner, "current_main_tab", None) != "tpms":
+        return set()
+    return {f"{owner.current_mode}_{key}" for key in
+            (LATTICE_VARIANT_KEY, NODE_JUNCTION_SHAPE_KEY, NODE_SPHERE_DIAMETER_KEY)}
+
+
 def batch_fields(owner, rule):
     mode = owner.current_mode
     is_morph = mode == MORPH_MODE
@@ -75,7 +85,7 @@ def batch_fields(owner, rule):
     fields = _batch_sandwich_fields(owner, mode, fields)
     selector = getattr(owner, "tpms_morphology_selectors", {}).get(owner.current_mode)
     combo = selector.combo if selector is not None else None
-    if owner.current_main_tab == "tpms" and owner.current_mode == MORPH_MODE:
+    if is_morph:
         # The Morph generator offers the original sheet and the unthickened blend.
         combo = QComboBox()
         for label, morphology, phase in MORPHOLOGY_OPTIONS:
@@ -85,12 +95,14 @@ def batch_fields(owner, rule):
                     combo.setCurrentIndex(combo.count() - 1)
     if combo is not None:
         fields = [field for field in fields if field[3] is not combo]
-        if owner.current_main_tab == "tpms":
+        if is_morph or owner.current_main_tab == "tpms":
             label = "Morfoloji" if owner.current_language == "TR" else "Morphology"
             fields.append((TPMS_MORPHOLOGY_KEY, label, combo.currentText(), combo))
     structural_counts = {id(state.count_input) for state in getattr(owner, "sequential_pages", {}).values()
                          if state.count_input is not None}
-    fields = [field for field in fields if not field[0].endswith(("_live_preview", "_mesh"))
+    inactive = inactive_family_keys(owner)
+    fields = [field for field in fields if field[0] not in inactive
+              and not field[0].endswith(("_live_preview", "_mesh"))
               and not field[3].property(MESH_UNIT_COMBO_COMPACT_PROPERTY)
               and id(field[3]) not in structural_counts]
     order = {field["key"]: index for index, field in enumerate(rule.get("fields", []))}
@@ -123,6 +135,28 @@ def _batch_sandwich_fields(owner, mode, fields):
     first = next((index for index, field in enumerate(fields) if field[0].startswith(f"{mode}_sandwich_")), len(fields))
     fields[first:first] = controls
     return fields
+
+
+def morph_weight_values(values):
+    """Convert absolute DoE percentages to the generator's pair-relative ratio."""
+    first, second = values.get("morph_weight_1"), values.get("morph_weight_2")
+    if first is None and second is None:
+        return {}
+    third = values["morph_material_3"] != "None"
+    derived = {"morph_blend_mode": "Fixed blend"}
+    if first is not None and second is not None:
+        if not third:
+            raise ValueError("Select Material 3 to vary both weights.")
+        available = first + second
+        derived["morph_third_ratio"] = max(0., 100 - available)
+    else:
+        available = 100 - (values["morph_third_ratio"] if third else 0)
+        if second is None:
+            second = available - first
+    if available > 100 + 1e-10 or second < -1e-10 or second > available + 1e-10:
+        raise ValueError("Morph weights cannot exceed 100% in any combination.")
+    derived["morph_blend_ratio"] = min(100., max(0., 100 * second / available)) if available else 0.
+    return derived
 
 
 def values_for_widget(widget, text, varying):
@@ -167,6 +201,9 @@ def temporary_form_values(owner, fields, values, output_format, *, density_contr
     try:
         owner.generation_format = output_format
         for key, _, _, widget in fields:
+            if key == "morph_phase_target" and values[key] in ("Material 1", "Material 2"):
+                widget.setCurrentIndex(int(values[key][-1]) - 1)
+                continue
             owner._apply_widget_value(widget, values[key])
             if key == TPMS_MORPHOLOGY_KEY:
                 # The collector reads the shared state, and the combo signal is blocked.

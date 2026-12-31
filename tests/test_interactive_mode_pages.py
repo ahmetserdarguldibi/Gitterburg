@@ -46,6 +46,77 @@ def test_generation_queued_for_navigation_is_discarded_after_leaving_mode(window
     assert window._pending_navigation_generation is None
 
 
+@pytest.fixture
+def fresh_morph_window(tmp_path_factory):
+    # The usual module-scoped fixture would reuse the first route's page.
+    yield from behavior_window.__wrapped__(tmp_path_factory)
+
+
+@pytest.mark.parametrize("family", ["morph", "tpms", "lattice"])
+def test_morph_opens_when_catalog_workers_are_busy(fresh_morph_window, monkeypatch, family):
+    from services.tpms_morph_field import MORPH_MODE
+
+    window = fresh_morph_window
+    if family != "morph":
+        window.switch_main_tab(family)
+    assert MORPH_MODE not in window._created_mode_pages
+    queued = []
+    submit = window.submit_background
+
+    def hold_catalog(key, *args, **kwargs):
+        if key == "navigation-page-data":
+            queued.append(key)
+            return 1
+        return submit(key, *args, **kwargs)
+
+    monkeypatch.setattr(window, "submit_background", hold_catalog)
+    if family == "morph":
+        window.request_main_tab_switch(family)
+    else:
+        window.request_sub_tab_switch(MORPH_MODE)
+    assert not queued
+    deadline = monotonic() + 15
+    while window._navigation_page_building and monotonic() < deadline:
+        QApplication.processEvents()
+        sleep(.005)
+    assert not window._navigation_page_building
+    assert MORPH_MODE in window._created_mode_pages, window.status.text()
+    assert isinstance(window.stacked_widget.currentWidget(), QScrollArea)
+    assert window.inputs["morph_material_1"].currentText()
+
+
+def test_morph_reuses_only_thickness_independent_samples(fresh_morph_window, monkeypatch):
+    import numpy as np
+    from modules.tpms import morph_density_controls
+
+    samples = []
+    values = np.array([1., .5, .25, .5, 2.])
+
+    def sample(parameters):
+        samples.append(parameters)
+        return values.copy()
+
+    monkeypatch.setattr(morph_density_controls, "sample_morph_wall_distances", sample)
+    window = fresh_morph_window
+    window.switch_main_tab("morph")
+    density = window.inputs["morph_density"]
+    thickness = window.inputs["morph_thickness"]
+
+    def edit(field, text):
+        field.setText(text)
+        field.textEdited.emit(text)
+
+    edit(thickness, "0.5")
+    assert float(density.text()) == 60  # Include both equal samples.
+    edit(density, "12.5")
+    assert float(thickness.text()) == np.quantile(values, .125)
+    assert len(samples) == 1
+    window.inputs["morph_material_2"].setCurrentText("BCC")
+    edit(thickness, "0.4")
+    edit(thickness, "0.6")
+    assert [p.thickness for p in samples if p.hybrid] == [.4, .6]
+
+
 def test_navigation_skips_unstarted_form_after_switching_away(window):
     was_busy = window.workspace_commands.busy()
     other_background_work = bool(window._background_tasks or window._background_pending)

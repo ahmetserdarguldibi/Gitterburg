@@ -210,7 +210,7 @@ def test_fixed_blend_hides_only_transition_controls_in_both_tabs(window):
             for key in ("morph_axis", "morph_extent", "morph_start", "morph_end"):
                 assert window.input_meta[key]["row"].isHidden() == fixed
             assert window.findChild(QLabel, "morph_transition_span").isHidden() == fixed
-            assert window.input_meta["morph_blend_ratio"]["row"].isHidden() != fixed
+            assert window.input_meta["morph_blend_ratio"]["row"].isHidden()
             for axis in "xyz":
                 assert not window.input_meta[f"morph_phase_{axis}"]["row"].isHidden()
         window.inputs["morph_blend_ratio"].setText("30")

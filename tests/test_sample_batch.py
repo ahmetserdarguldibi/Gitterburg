@@ -261,7 +261,7 @@ def test_doe_sections_follow_morph_inspector_and_checks_control_variables(window
     try:
         dialog.show()
         parameters = dialog.parameter_editor
-        assert list(parameters.sections)[:3] == ["Structure", "Sample and Boundary", "Morphing"]
+        assert list(parameters.sections)[:2] == ["Structure", "Sample and Boundary"]
         material = parameters.factors["morph_material_1"]
         cell = parameters.factors[f"{MORPH_MODE}_cell"]
         length = parameters.factors[f"{MORPH_MODE}_lx"]
@@ -270,7 +270,7 @@ def test_doe_sections_follow_morph_inspector_and_checks_control_variables(window
         assert structure.isAncestorOf(material.editor)
         assert structure.isAncestorOf(cell.editor)
         assert parameters.sections["Sample and Boundary"].isAncestorOf(length.editor)
-        assert parameters.sections["Morphing"].isAncestorOf(phase.editor)
+        assert structure.isAncestorOf(phase.editor)
         assert material.variable.x() < material.editor.x()
         assert material.editor.mapTo(structure, material.editor.rect().topLeft()).y() < cell.editor.mapTo(
             structure, cell.editor.rect().topLeft()).y()
@@ -305,7 +305,7 @@ def test_doe_morph_restores_previous_dimensions_disclosure(window, tmp_path, mon
         sections = dialog.parameter_editor.sections
         assert sections["Structure"].isChecked()
         assert not sections["Sample and Boundary"].isChecked()
-        assert sections["Morphing"].isChecked()
+        assert "Morphing" not in sections
     finally:
         dialog.reject()
 
@@ -426,6 +426,44 @@ def test_parameter_dropdown_wraps_removable_values_and_persists_selection(window
         editor.deleteLater()
 
 
+def test_doe_rename_uses_selected_values_for_every_checked_factor(window, tmp_path):
+    from ui_components.doe_rename import DoeRenameDialog
+    from ui_components.sample_batch_dialog import SampleBatchDialog
+
+    window.switch_main_tab("tpms")
+    window.switch_sub_tab("Normal")
+    batch = SampleBatchDialog(window, {"labels": False})
+    batch.directory.setText(str(tmp_path))
+    batch.format.setCurrentText("STL")
+    for factor in batch.parameter_editor.factors.values():
+        factor.variable.setChecked(False)
+    _set_axis(batch, "Normal_type", "Gyroid")
+    _set_axis(batch, "Normal_cell", "1; 2")
+    assert batch.build_matrix(), batch.status.text()
+    popup = DoeRenameDialog(batch, batch)
+    try:
+        combo, add = popup.pickers[1]
+        assert {combo.itemData(i) for i in range(combo.count())} == {"Normal_type", "Normal_cell"}
+        for key in ("Normal_type", "Normal_cell"):
+            combo.setCurrentIndex(combo.findData(key))
+            add.click()
+        assert popup.order.item(0).text() == "Gyroid"
+        assert [popup.preview.item(i).text() for i in range(2)] == ["Gyroid-1", "Gyroid-2"]
+        batch.set_naming_rule(popup.rule())
+        assert batch.build_matrix(), batch.status.text()
+        assert batch.plan.filenames == ["Gyroid-1.stl", "Gyroid-2.stl"]
+        source = batch.parameter_editor.factors["Normal_type"].source
+        other = next(source.itemText(i) for i in range(source.count()) if source.itemText(i) != "Gyroid")
+        _set_axis(batch, "Normal_type", f"Gyroid; {other}")
+        batch.set_naming_rule({**popup.rule(), "labels": True})
+        assert batch.build_matrix(), batch.status.text()
+        assert {name.split("-")[0] for name in batch.plan.filenames} == {"Gyroid", other.replace(" ", "_")}
+        assert all("=" in name for name in batch.plan.filenames)
+    finally:
+        popup.reject()
+        batch.reject()
+
+
 def test_value_lists_expand_three_by_three_to_nine_samples(window):
     from ui_components.sample_batch_dialog import SampleBatchDialog
 
@@ -485,6 +523,7 @@ def test_legacy_variable_lists_restore_as_list_entries(window):
 
 @pytest.mark.parametrize("chunked", [False, True])
 def test_real_batch_generates_all_combinations_and_restores_inputs(window, tmp_path, chunked):
+    from PySide6.QtCore import Qt
     from ui_components.sample_batch_dialog import SampleBatchDialog
     from ui_components.sample_batch_inputs import prepare_sample
     from services.model_service_constants import STREAMED_GENERATION_REQUESTED_KEY
@@ -517,9 +556,26 @@ def test_real_batch_generates_all_combinations_and_restores_inputs(window, tmp_p
     assert request.values[STREAMED_GENERATION_REQUESTED_KEY] is chunked
     assert window._collect_project_input_values() == original_inputs
     names = list(dialog.plan.filenames)
+    background = Qt.ItemDataRole.BackgroundRole
+    assert dialog.matrix_model.index(0, 0).data(background) is None
     dialog.start_batch()
+    model = dialog.matrix_model
+    pending = model.index(3, 0).data(background)
+    assert pending.red() > pending.green() and 0 < pending.alpha() < 255
+    updates = {}
+
+    def record_color(first, last, roles):
+        updates[model.statuses[first.row()]] = (last.column(), last.data(background))
+
+    model.dataChanged.connect(record_color)
     _wait_batch(dialog)
     assert dialog._saved == 4, dialog.status.text()
+    column, active = updates["Generating"]
+    assert column == model.columnCount() - 1
+    assert active.red() >= active.green() > active.blue() and 0 < active.alpha() < 255
+    saved = updates["Saved"][1]
+    assert saved.green() > saved.red() and 0 < saved.alpha() < 255
+    assert all(model.index(row, 0).data(background) == saved for row in range(4))
     assert dialog.progress.value() == 4
     for filename in names:
         assert (tmp_path / "samples" / filename).stat().st_size > 84
@@ -530,6 +586,7 @@ def test_real_batch_generates_all_combinations_and_restores_inputs(window, tmp_p
     assert window._collect_project_input_values() == original_inputs
     # Existing output names are shown with suffixes before the next run starts.
     assert dialog.build_matrix()
+    assert dialog.matrix_model.index(0, 0).data(background) is None
     assert all(filename not in names for filename in dialog.plan.filenames)
     saved_size = dialog.size()
     dialog.reject()
@@ -570,7 +627,7 @@ def test_morph_doe_lists_inactive_settings_and_only_shows_selected_axes(window, 
         assert {"morph_amplitude", "morph_blend_ratio", "morph_start", "morph_end",
                 "morph_density", "morph_thickness", "morph_phase_enabled"} <= editor.factors.keys()
         assert not any(key.startswith("form.") or key.endswith("_mesh_auto") for key in editor.factors)
-        assert editor.sections["Morphing"].isChecked()
+        assert editor.sections["Structure"].isChecked()
         assert all(editor.variables.isRowHidden(row) for row in range(editor.variables.rowCount()))
         assert dialog.build_matrix(), dialog.status.text()
         assert dialog.matrix_model.keys == []
@@ -1134,3 +1191,132 @@ def test_mesh_plain_input_rejects_invalid_values_and_can_close(window):
     reopened = SampleBatchDialog(window, {"fields": [{"key": "Normal_cell"}]})
     assert float(reopened.mesh.text()) == 0.25
     reopened.reject()
+
+def test_doe_morph_families_and_inline_weights(window, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QComboBox, QLabel, QLineEdit
+    from ui_components.sample_batch_dialog import SampleBatchDialog
+    from services.tpms_morphology import TPMS_MORPHOLOGY_KEY
+
+    monkeypatch.setattr("ui_components.sample_batch_dialog.app_data_file", lambda name: tmp_path / name)
+    window.switch_main_tab("morph")
+    original = window.inputs["morph_material_3"].currentText()
+    dialog = SampleBatchDialog(window, {"fields": [{"key": "morph_material_1"}]})
+    try:
+        dialog.show()
+        editor = dialog.parameter_editor
+        factors = editor.factors
+        assert TPMS_MORPHOLOGY_KEY in factors
+        family = editor.findChild(QComboBox, "morph_family_3")
+        third = factors["morph_material_3"]
+        family.setCurrentText("Truss Lattice")
+        third.editor.setCurrentText("Octet Truss")
+        family.setCurrentText("Porous")
+        assert third.editor.view().isRowHidden(third.editor.findText("BCC"))
+        family.setCurrentText("Truss Lattice")
+        assert third.fixed_text == "Octet Truss"
+        factors["morph_third_ratio"].editor.setText("20")
+        a, b = (editor.findChild(QLineEdit, f"morph_weight_{i}") for i in (1, 2))
+        a.selectAll()
+        QTest.keyClicks(a, "30")
+        assert b.text() == "50"
+        assert "Octet Truss: 20%" in editor.findChild(QLabel, "morph_blend_summary").text()
+        factors["morph_phase_target"].editor.setCurrentText("Material 1")
+        assert dialog.build_matrix(), dialog.status.text()
+        request, _ = dialog._sample_inputs(0)
+        assert request.values["morph_phase_target"] == 1
+        assert request.values["morph_material_3"] == "Octet Truss"
+        assert request.values["morph_blend_ratio"] == 62.5
+        assert request.values["morph_third_ratio"] == 20
+        assert window.inputs["morph_material_3"].currentText() == original
+        third.variable.setChecked(True)
+        assert not family.isEnabled() and not a.isEnabled()
+    finally:
+        dialog.reject()
+
+
+def test_doe_normal_after_morph_export(window, tmp_path, monkeypatch):
+    from services.tpms_morph_field import MORPH_MODE
+    from ui_components.sample_naming import SampleNamingDialog
+
+    monkeypatch.setattr("ui_components.sample_batch_dialog.app_data_file", lambda name: tmp_path / name)
+    window.switch_main_tab("tpms")
+    window.switch_sub_tab(MORPH_MODE)
+    root = SampleNamingDialog(window)
+    try:
+        root.open_batch()
+        root.show()
+        QTest.qWait(100)
+        batch = root.batch
+        batch.format.setCurrentText("STL")
+        batch.auto_mesh.setChecked(False)
+        batch.mesh.setText("0.2")
+        batch.directory.setText(str(tmp_path / "samples_x"))
+        for key, value in {"lx": "4", "ly": "4", "lz": "4", "cell": "2"}.items():
+            batch.parameter_editor.factors[f"{MORPH_MODE}_{key}"].set_fixed_text(value)
+        assert batch.build_matrix(), batch.status.text()
+        batch.start_batch()
+        _wait_batch(batch)
+        assert batch._saved == 1, batch.status.text()
+        root.batch_sub_tab.setCurrentIndex(root.batch_sub_tab.findData("Normal"))
+        truss_keys = {"Normal_lattice_variant", "Normal_node_junction_shape", "Normal_node_sphere_diameter_mm"}
+        for family in ("tpms", "lattice", "tpms"):
+            root.batch_main_tab.setCurrentIndex(root.batch_main_tab.findData(family))
+            QTest.qWait(50)
+            assert root.batch.context == f"{family}/Normal"
+            assert root.batch.plan is None
+            editor = root.batch.parameter_editor
+            assert editor.factors["Normal_cell"].editor.isVisible()
+            assert "morph_material_1" not in editor.factors
+            if family == "tpms":
+                assert truss_keys.isdisjoint(editor.factors)
+                assert "tpms_morphology" in editor.factors
+                for key in truss_keys:
+                    assert window.input_meta[key]["row"] not in editor.inspector.copies
+                root.batch.set_naming_rule({"fields": [{"key": "Normal_lattice_variant"}]})
+                assert root.batch.build_matrix(), root.batch.status.text()
+                assert truss_keys.isdisjoint(root.batch.plan.values(0))
+            else:
+                assert all(editor.factors[key].editor.isVisible() for key in truss_keys)
+                assert "tpms_morphology" not in editor.factors
+    finally:
+        root.reject()
+        root.deleteLater()
+
+
+def test_morph_doe_weight_axes(window, tmp_path, monkeypatch):
+    from ui_components.sample_batch_dialog import SampleBatchDialog
+
+    monkeypatch.setattr("ui_components.sample_batch_dialog.app_data_file", lambda name: tmp_path / name)
+    window.switch_main_tab("morph")
+    dialog = SampleBatchDialog(window, {"fields": [{"key": "morph_blend_ratio"}]})
+    try:
+        factors = dialog.parameter_editor.factors
+        factors["morph_material_3"].set_fixed_text("None")
+        _set_axis(dialog, "morph_weight_1", "20; 60")
+        assert dialog.build_matrix(), dialog.status.text()
+        assert dialog.matrix_model.keys == ["morph_weight_1"]
+        for index, ratio in enumerate((80, 40)):
+            request, _ = dialog._sample_inputs(index)
+            assert request.values["morph_fixed_blend"]
+            assert request.values["morph_blend_ratio"] == ratio
+        _set_axis(dialog, "morph_weight_2", "10; 30")
+        assert not dialog.build_matrix()
+        factors["morph_material_3"].set_fixed_text("Octet Truss")
+        assert dialog.build_matrix(), dialog.status.text()
+        assert dialog.plan.count == 4
+        request, _ = dialog._sample_inputs(3)
+        assert request.values["morph_third_ratio"] == 10
+        assert request.values["morph_blend_ratio"] == pytest.approx(100 / 3)
+        _set_axis(dialog, "morph_weight_2", "10; 50")
+        assert not dialog.build_matrix()
+        assert "100%" in dialog.status.text()
+        factors["morph_weight_1"].variable.setChecked(False)
+        assert factors["morph_third_ratio"].editor.text() == factors["morph_third_ratio"].fixed_text
+        _set_axis(dialog, "morph_third_ratio", "20; 40")
+        assert dialog.build_matrix(), dialog.status.text()
+        request, _ = dialog._sample_inputs(3)
+        assert request.values["morph_third_ratio"] == 40
+        assert request.values["morph_blend_ratio"] == pytest.approx(100 * 50 / 60)
+    finally:
+        dialog.reject()
+        dialog.deleteLater()

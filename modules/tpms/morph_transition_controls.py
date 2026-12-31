@@ -45,7 +45,6 @@ def connect_transition_controls(app, form, field_key):
         fixed = blend_mode.currentIndex() == 1
         for key in ("morph_axis", "morph_extent", "morph_start", "morph_end"):
             app.input_meta[key]["row"].setVisible(not fixed)
-        app.input_meta["morph_blend_ratio"]["row"].setVisible(fixed)
         app.findChild(QLabel, "morph_blend_summary").setVisible(fixed)
         span.setVisible(not fixed)
         selected = axis.currentText()

@@ -2,7 +2,7 @@
 
 from typing import Any, Callable
 
-from PySide6.QtWidgets import QCheckBox, QLabel
+from PySide6.QtWidgets import QCheckBox, QComboBox, QLabel, QLineEdit
 
 from core.libraries import LATTICE_FUNCTIONS, TPMS_FUNCTIONS
 from constants import SCHWARZ_DIAMOND_NAME
@@ -10,9 +10,177 @@ from modules.tpms.morph_density_controls import connect_morph_density_controls
 from services.morph_porous import POROUS_MORPH
 from services.tpms_morph_field import MORPH_MODE, VARIANTS
 from ui_components.compact_inspector import PREVIOUS_SECTION_TITLES
+from ui_components.form_controls import KEEP_FORM_WIDTH
 from ui_components.gui_slices import drain_slices
 
 PREFIX = "morph_"
+
+
+def _add_family_selector(app, index):
+    key = f"morph_material_{index}"
+    meta = app.input_meta[key]
+    structure = app.inputs[key]
+    family = QComboBox(meta["row"])
+    family.setObjectName(f"morph_family_{index}")
+    family.setAccessibleName(f"Structure family {index}")
+    structure.setAccessibleName(f"Structure {index}")
+    if index == 3:
+        family.addItem("None")
+    family.addItems(["TPMS", "Truss Lattice", "Porous"])
+    family.setStyleSheet(structure.styleSheet())
+    family.view().setStyleSheet(structure.view().styleSheet())
+    family.setFixedWidth(112)
+    structure.setProperty(KEEP_FORM_WIDTH, True)
+    structure.setMinimumWidth(90)
+    structure.setMaximumWidth(200)
+    meta["unit"].hide()
+    row = meta["row"].layout()
+    row.setSpacing(4)
+    row.takeAt(row.count() - 1)  # Replace trailing stretch with the weight.
+    row.setStretch(row.indexOf(structure), 1)
+    meta["label"].hide()
+    meta["row"].layout().insertWidget(0, family)
+    meta["row"].setTabOrder(family, structure)
+
+    connect_morph_family(family, structure)
+
+
+def connect_morph_family(family, structure):
+    # Keep stable indices for saved projects and batch selection. Re-Entrant
+    # is a truss option available only for the first structure.
+    groups = ["None" if structure.itemText(i) == "None" else
+              "TPMS" if structure.itemText(i) in TPMS_FUNCTIONS else
+              "Porous" if structure.itemText(i) in POROUS_MORPH else "Truss Lattice"
+              for i in range(structure.count())]
+    last = {}
+
+    def select_family(name):
+        for i, group in enumerate(groups):
+            structure.view().setRowHidden(i, group != name)
+            structure.model().item(i).setEnabled(group == name)
+        structure.setCurrentIndex(last.get(name, groups.index(name)))
+        structure.setEnabled(name != "None")
+
+    def remember(i):
+        if i >= 0:
+            last[groups[i]] = i
+            family.setCurrentText(groups[i])
+
+    structure.currentIndexChanged.connect(remember)
+    family.currentTextChanged.connect(select_family)
+    family.activated.connect(lambda: structure.activated.emit(structure.currentIndex()))
+    remember(structure.currentIndex())
+    select_family(family.currentText())
+    return remember
+
+
+def _add_inline_weights(builder):
+    app = builder.app
+    mode = app.inputs["morph_blend_mode"]
+    third = app.inputs["morph_material_3"]
+    share = app.inputs["morph_third_ratio"]
+    # Keep the saved pair-relative ratio for projects, DoE and generation.
+    pair = app.inputs["morph_blend_ratio"]
+    app.input_meta["morph_blend_ratio"]["row"].hide()
+    editors = []
+    for i in (1, 2, 3):
+        key = f"morph_material_{i}"
+        row = app.input_meta[key]["row"]
+        if i == 3:
+            meta = app.input_meta["morph_third_ratio"]
+            meta["label"].hide()
+            meta["unit"].setFixedWidth(16)
+            policy = meta["row"].sizePolicy()
+            policy.setRetainSizeWhenHidden(True)
+            meta["row"].setSizePolicy(policy)
+            meta["row"].layout().setSpacing(2)
+            row.layout().addWidget(meta["row"])
+            editor = share
+        else:
+            editor = QLineEdit(row)
+            editor.setStyleSheet(share.styleSheet())
+            editor.setFixedHeight(share.height())
+            editor.setValidator(builder._numeric_input_validator(key, "%"))
+            editor.setPlaceholderText("Auto")
+            editor.setToolTip("Field weight in %. Enter a value to use Fixed blend. "
+                              "In a graded transition this weight varies with position.")
+            row.layout().addWidget(editor)
+            unit = app.input_meta[key]["unit"]
+            unit.setText("%")
+            unit.setFixedWidth(16)
+            row.layout().addWidget(unit)
+            unit.show()
+            editors.append(editor)
+        editor.validator().setRange(0, 100, 6)
+        editor.setFixedWidth(64)
+        editor.setObjectName(f"morph_weight_{i}")
+        editor.setAccessibleName(f"Material {i} weight (%)")
+        row.setTabOrder(app.inputs[key], editor)
+
+    connect_morph_weights(mode, third, share, pair, editors)
+
+
+def connect_morph_weights(mode, third, share, pair, editors):
+    def remaining():
+        return 100 - (float(share.text()) if third.currentIndex() > 0 else 0)
+
+    editing = None
+
+    def refresh():
+        try:
+            available = remaining()
+            second = available * float(pair.text()) / 100
+        except ValueError:
+            return
+        for editor, value in zip(editors, (available - second, second)):
+            if editor is not editing:
+                editor.setText(f"{value:.6f}".rstrip("0").rstrip(".") if mode.currentIndex() else "")
+
+    def adjust(editor, text):
+        nonlocal editing
+        try:
+            value = float(text)
+            available = remaining()
+        except ValueError:
+            return
+        if not 0 <= value <= 100:
+            return
+        editing = editor
+        try:
+            mode.setCurrentIndex(1)
+            if value > available:
+                share.setText(f"{100 - value:.10g}")
+                available = value
+            if available:
+                second = value if editor is editors[1] else available - value
+                pair.setText(f"{100 * second / available:.15g}")
+            refresh()
+        finally:
+            editing = None
+
+    for editor in editors:
+        editor.textEdited.connect(lambda text, field=editor: adjust(field, text))
+        editor.editingFinished.connect(refresh)
+        editor.editingFinished.connect(pair.editingFinished.emit)
+    pair.textChanged.connect(refresh)
+    share.textChanged.connect(refresh)
+    third.currentIndexChanged.connect(refresh)
+    mode.currentIndexChanged.connect(refresh)
+    refresh()
+    return refresh
+
+
+def morph_blend_summary(first, second, third, ratio, share):
+    try:
+        ratio = float(ratio)
+        share = float(share) if third != "None" else 0.
+        if not (0 <= ratio <= 100 and 0 <= share <= 100):
+            raise ValueError()
+        second_share = ratio * (100 - share) / 100
+        summary = f"{first}: {100 - share - second_share:g}% / {second}: {second_share:g}%"
+        return summary + (f" / {third}: {share:g}%" if share else "")
+    except ValueError:
+        return "Enter a blend ratio from 0 to 100%."
 
 
 def _extra_geometry(app):
@@ -106,14 +274,18 @@ class MorphPageMixin:
         sample = self._make_group("Sample and Boundary")
         for group in (materials, sample):
             group.setProperty(PREVIOUS_SECTION_TITLES, ["Dimensions", "Sample and Boundary"])
-        geometry = self._make_group("Morphing")
+
         layout.addWidget(materials)
         layout.addWidget(sample)
-        layout.addWidget(geometry)
+        method, description = self._create_equation_group()
+        method.setTitle("Method")
+        description.setObjectName("morph_method")
+        description.setAccessibleName("Morph method and parameters")
+        layout.addWidget(method)
         self.app.page_meta[MORPH_MODE] = {
             "title": title, "subtitle": subtitle,
-            "section_titles": {"parameters": materials, "morph": geometry, "sample": sample},
-            "groups": [materials, sample, geometry],
+            "section_titles": {"parameters": materials, "sample": sample, "morph_method": method},
+            "groups": [materials, sample, method],
         }
         layout.addStretch()
         yield
@@ -127,6 +299,7 @@ class MorphPageMixin:
             selector = self.app.inputs[f"morph_material_{index}"]
             selector.setCurrentText(default)
             selector.view().setMinimumWidth(190)
+            _add_family_selector(self.app, index)
             set_field_tooltip(f"morph_material_{index}", "Choose a TPMS sheet, truss lattice or porous structure.")
             yield
         self.add_input(materials.layout(), "morph_porous_seed", "Porous seed", 42)
@@ -141,7 +314,7 @@ class MorphPageMixin:
         self.app.inputs["morph_mesh_auto"] = self.app.input_meta[field_key("mesh")]["auto"]
         self.app.inputs["morph_mesh_auto"].setChecked(False)
         self.app.inputs[field_key("mesh")].setText("0.20")
-        form = geometry.layout()
+        form = materials.layout()
         self.add_input(materials.layout(), field_key("cell"), "Unit-cell size", 10, "mm")
         for key, label, value, unit in (
             ("angle", "Inward angle", 25, "deg"), ("inclined", "Inclined length", 5, "mm"),
@@ -168,27 +341,16 @@ class MorphPageMixin:
         yield
 
         def update_blend_summary():
-            try:
-                ratio = float(self.app.inputs["morph_blend_ratio"].text())
-                if not 0 <= ratio <= 100:
-                    raise ValueError()
-                first = self.app.inputs["morph_material_1"].currentText()
-                second = self.app.inputs["morph_material_2"].currentText()
-                third = self.app.inputs["morph_material_3"]
-                share = float(self.app.inputs["morph_third_ratio"].text()) if third.currentIndex() > 0 else 0.
-                if not 0 <= share <= 100:
-                    raise ValueError()
-                second_share = ratio * (100 - share) / 100
-                summary = f"{first}: {100 - share - second_share:g}% / {second}: {second_share:g}%"
-                blend_summary.setText(summary + (f" / {third.currentText()}: {share:g}%" if share else ""))
-            except ValueError:
-                blend_summary.setText("Enter a blend ratio from 0 to 100%.")
+            blend_summary.setText(morph_blend_summary(
+                *(self.app.inputs[f"morph_material_{i}"].currentText() for i in (1, 2, 3)),
+                self.app.inputs["morph_blend_ratio"].text(), self.app.inputs["morph_third_ratio"].text()))
 
         self.app.inputs["morph_blend_ratio"].textChanged.connect(update_blend_summary)
         self.app.inputs["morph_third_ratio"].textChanged.connect(update_blend_summary)
         for index in (1, 2, 3):
             self.app.inputs[f"morph_material_{index}"].currentTextChanged.connect(update_blend_summary)
         update_blend_summary()
+        _add_inline_weights(self)
         yield
         self.add_input(form, "morph_variant", "Geometry mode", is_dropdown=True,
                        combo_items=["Normal", "Persistent phase", "Local phase"], wide=172)
@@ -278,12 +440,6 @@ class MorphPageMixin:
         def update_structure(*_):
             hybrid = self.app.inputs["morph_material_1"].currentText() == "Re-Entrant"
             names = [self.app.inputs[f"morph_material_{i}"].currentText() for i in (1, 2, 3)]
-            for index, name in enumerate(names, 1):
-                family = "TPMS" if name in TPMS_FUNCTIONS else "Truss Lattice"
-                if name in POROUS_MORPH:
-                    family = "Porous"
-                self.app.input_meta[f"morph_material_{index}"]["unit"].setText(
-                    family if name != "None" else "Optional")
             self.app.input_meta["morph_porous_seed"]["row"].setVisible(any(n in POROUS_MORPH for n in names))
             self.app.input_meta["morph_third_ratio"]["row"].setVisible(names[2] != "None")
             self.app.input_meta["morph_diameter"]["row"].setVisible(
@@ -306,8 +462,27 @@ class MorphPageMixin:
         update_phase_controls()
 
         from modules.tpms.morph_transition_controls import connect_transition_controls
-        connect_transition_controls(self.app, geometry.layout(), field_key)
+        connect_transition_controls(self.app, materials.layout(), field_key)
         connect_morph_density_controls(
             self.app, density_hint, field_key, lambda: _collect_morph_geometry(self.app))
+        from modules.tpms.morph_method import morph_method_text
+
+        def refresh_method():
+            try:
+                text = morph_method_text(collect_morph_values(self.app))
+            except (ValueError, OverflowError) as error:
+                text = f"Check Morph parameters. {error}"
+            self._set_equation_text(description, text)
+
+        for key, control in self.app.inputs.items():
+            if not key.startswith((PREFIX, MORPH_MODE + "_")):
+                continue
+            if isinstance(control, QComboBox):
+                control.currentIndexChanged.connect(refresh_method)
+            elif isinstance(control, QLineEdit):
+                control.textChanged.connect(refresh_method)
+            elif hasattr(control, "toggled"):
+                control.toggled.connect(refresh_method)
+        refresh_method()
         return scroll
 

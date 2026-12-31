@@ -41,6 +41,20 @@ class AutomaticUpdateTests(unittest.TestCase):
         (folder / "_internal" / "library.dll").write_text(content)
         return folder
 
+    def test_setup_installs_slicers_and_older_payload_keeps_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = self.make_payload(root, "source", "new")
+            target = root / "installed"
+            names = ("OrcaSlicer", "PrusaSlicer", "UVtools")
+            for name in names:
+                (source / name).mkdir()
+                (source / name / "tool.exe").write_bytes(b"tool")
+            replace_application(source, target, allow_repair=True)
+            replace_application(self.make_payload(root, "legacy", "older"), target)
+            for name in names:
+                self.assertEqual((target / name / "tool.exe").read_bytes(), b"tool")
+
     def test_update_preserves_user_files_and_replaces_internal_directory(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

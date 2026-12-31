@@ -1,6 +1,6 @@
 """Independent DoE controls laid out in the same order as the mode inspector."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (
     QBoxLayout, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy,
@@ -15,6 +15,7 @@ from ui_components.custom_widgets import _NoScrollComboBox
 from ui_components.form_controls import KEEP_FORM_WIDTH, OPTIONAL_NUMERIC_TEXT
 from ui_components.inspector_typography import enforce_inspector_font
 from ui_components.numeric_stepper import NumericStepper
+from ui_components.sample_batch_inputs import inactive_family_keys
 from ui_components.sample_naming import active_mode_form
 from ui_components.sandwich_layout_constants import SANDWICH_ROW_SPACING
 
@@ -94,6 +95,16 @@ class BatchInspector(QScrollArea):
         self._morph = None
         if owner is not None:
             self._register_fields(owner, factors)
+            if owner.current_mode == MORPH_MODE:
+                for index in (1, 2, 3):
+                    key = f"morph_material_{index}"
+                    meta = owner.input_meta[key]
+                    family = meta["row"].findChild(QComboBox, f"morph_family_{index}")
+                    self._aux_controls[family] = copy_editor(family, family.accessibleName())
+                    self._skip.add(meta["label"])
+                    self._labels[family] = factors[key]
+                self._skip.add(owner.input_meta["morph_third_ratio"]["label"])
+                self._labelled.discard(factors["morph_third_ratio"])
         root = active_mode_form(owner)
         source = root.widget() if isinstance(root, QScrollArea) else root
         body = QWidget()
@@ -138,6 +149,8 @@ class BatchInspector(QScrollArea):
 
     def _register_fields(self, owner, factors):
         mode = owner.current_mode
+        for key in inactive_family_keys(owner):
+            self._skip.add(owner.input_meta.get(key, {}).get("row"))
         axis_key = f"{mode}_sandwich_axis"
         for key, factor in factors.items():
             widget = owner.inputs.get(key, factor.source)
@@ -260,12 +273,27 @@ class BatchInspector(QScrollArea):
         return settings_rows, dimensions
 
     def _connect_morph(self, owner, factors):
+        from core.libraries import LATTICE_FUNCTIONS
+        from modules.tpms.morph_page import connect_morph_family, connect_morph_weights, morph_blend_summary
+        from services.morph_porous import POROUS_MORPH
+
+        materials = [factors[f"morph_material_{i}"] for i in (1, 2, 3)]
+        families = [self.findChild(QComboBox, f"morph_family_{i}") for i in (1, 2, 3)]
+        remember = [connect_morph_family(family, material.editor)
+                    for family, material in zip(families, materials)]
+        inline = [factors[f"morph_weight_{i}"] for i in (1, 2)]
+        weights = [field.editor for field in inline]
+        share = factors["morph_third_ratio"]
         blend = factors["morph_blend_mode"]
         ratio = factors["morph_blend_ratio"]
+        for field in inline:
+            field.variable.toggled.connect(lambda checked: blend.editor.setCurrentIndex(1) if checked else None)
+        refresh_weights = connect_morph_weights(blend.editor, materials[2].editor, share.editor,
+                                                ratio.editor, weights)
         geometry = factors["morph_variant"]
         phase = factors["morph_phase_enabled"]
         amplitude = factors["morph_amplitude"]
-        group = self.sections.get("Morphing")
+        group = self.sections.get("Structure")
         summary = self.findChild(QLabel, "morph_blend_summary")
         span = self.findChild(QLabel, "morph_transition_span")
         transition_keys = ("morph_axis", "morph_extent", "morph_start", "morph_end")
@@ -274,27 +302,59 @@ class BatchInspector(QScrollArea):
         def sync():
             if group is not None and not group.isChecked():
                 return
+            names = set()
+            for family, material, update in zip(families, materials, remember):
+                update(material.editor.currentIndex())
+                variable = material.variable.isChecked()
+                family.setEnabled(not variable)
+                material.editor.setEnabled(not variable and material.fixed_text != "None")
+                names.update(material.raw_values() if variable else [material.fixed_text])
+
+            def show(key, active):
+                self.copies[owner.input_meta[key]["row"]].setVisible(active or factors[key].variable.isChecked())
+
+            first, second, third = materials
+            hybrid = "Re-Entrant" in (first.raw_values() if first.variable.isChecked() else [first.fixed_text])
+            show("morph_porous_seed", bool(names.intersection(POROUS_MORPH)))
+            show("morph_diameter", hybrid or bool(names.intersection(LATTICE_FUNCTIONS)))
+            for key in ("angle", "inclined", "vertical"):
+                show("morph_" + key, hybrid)
+            independent = factors["morph_independent_periods"]
+            for axis in "xyz":
+                show("morph_period_" + axis, independent.variable.isChecked() or independent.editor.isChecked())
+            show(share.key, third.variable.isChecked() or third.fixed_text != "None")
+            selected = sum(field.variable.isChecked() for field in inline)
+            for field in inline:
+                field.variable.setEnabled(not (ratio.variable.isChecked() or blend.variable.isChecked()))
+            blend.variable.setEnabled(not selected)
+            blend.editor.setEnabled(not selected and not blend.variable.isChecked())
+            share.editor.setEnabled(selected < 2 and not share.variable.isChecked())
+            share.variable.setEnabled(selected < 2 or share.variable.isChecked())
+            # Keep the user's fixed share for when the second axis is removed.
+            with QSignalBlocker(share.editor):
+                share.editor.setPlaceholderText("Auto" if selected == 2 else share.source.placeholderText())
+                share.editor.setText("" if selected == 2 else share.fixed_text)
+            dynamic = selected or any(f.variable.isChecked() for f in (blend, ratio, share, third))
+            refresh_weights()
+            for weight in weights:
+                weight.setEnabled(not dynamic)
+                if dynamic:
+                    weight.clear()
             varying = blend.variable.isChecked()
             fixed = blend.fixed_text == "Fixed blend"
             for key in transition_keys:
                 rows[key].setVisible(varying or not fixed or factors[key].variable.isChecked())
-            rows[ratio.key].setVisible(varying or fixed or ratio.variable.isChecked())
+            rows[ratio.key].setVisible(not selected and (varying or fixed or ratio.variable.isChecked()))
             amplitude.editor.setEnabled(
                 not amplitude.variable.isChecked()
                 and (geometry.variable.isChecked() or geometry.editor.currentIndex() > 0)
                 and (phase.variable.isChecked() or phase.editor.isChecked())
             )
             if summary is not None:
-                summary.setVisible(fixed and not varying and not ratio.variable.isChecked())
-                if not summary.isHidden():
-                    try:
-                        percentage = float(ratio.fixed_text)
-                    except ValueError:
-                        summary.setText("Enter a blend ratio from 0 to 100%.")
-                    else:
-                        first = factors["morph_material_1"].fixed_text
-                        second = factors["morph_material_2"].fixed_text
-                        summary.setText(f"{first}: {100 - percentage:g}% / {second}: {percentage:g}%")
+                summary.setVisible(fixed and not dynamic and not any(
+                    f.variable.isChecked() for f in (first, second)))
+                summary.setText(morph_blend_summary(first.fixed_text, second.fixed_text, third.fixed_text,
+                                                    ratio.fixed_text, share.fixed_text))
 
         def sync_transition():
             sync()
@@ -443,6 +503,12 @@ class BatchInspector(QScrollArea):
             return None
         if factor is None:
             copy_appearance(source, target)
+            # Preserve explicitly hidden hints and empty rows, independently
+            # of whether the main inspector itself is currently on screen.
+            if source.isHidden() and source not in self._aux_controls:
+                parent = source.parentWidget()
+                if not getattr(parent, "_collapsed_visibility", {}).get(source, False):
+                    target.hide()
         if isinstance(target, CollapsibleGroupBox):
             target.setMinimumHeight(0)
             target.setMaximumHeight(16777215)

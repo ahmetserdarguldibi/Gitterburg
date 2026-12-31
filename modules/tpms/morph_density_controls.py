@@ -1,8 +1,7 @@
 """Keep the Morph density and nominal sheet thickness inputs paired."""
 
+from dataclasses import replace
 from math import isfinite
-
-import numpy as np
 
 from services.tpms_morph_field import MorphParameters, sample_morph_wall_distances
 
@@ -32,17 +31,27 @@ def connect_morph_density_controls(app, hint, field_key, collect_geometry):
         except ValueError:
             hint.setText("Enter valid Morph inputs to update the estimate.")
             return
+        # Only struts use the trial thickness in their distance field.
+        # Pure sheet and porous blends can reuse one sample in both directions.
+        if not geometry.hybrid and not by_density:
+            geometry = replace(geometry, match_density=True, thickness=1.)
         if geometry != cached_geometry:
             try:
-                distances = sample_morph_wall_distances(geometry)
+                distances = sample_morph_wall_distances(geometry).ravel()
+                distances.sort()
             except (ValueError, TypeError) as exc:
                 hint.setText(str(exc))
                 return
             cached_geometry = geometry
         if by_density:
-            estimate = float(np.quantile(distances, value / 100))
+            # Same linear interpolation as np.quantile, without copying and
+            # partitioning the entire grid on each keystroke.
+            position = (distances.size - 1) * (value / 100)
+            lower = int(position)
+            upper = min(lower + 1, distances.size - 1)
+            estimate = distances[lower] + (position - lower) * (distances[upper] - distances[lower])
         else:
-            estimate = 100 * np.count_nonzero(distances <= value) / distances.size
+            estimate = 100 * distances.searchsorted(value, side="right") / distances.size
         result.setText(f"{estimate:.6g}")
         show_source(by_density)
         if geometry.hybrid and by_density:

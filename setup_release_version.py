@@ -21,10 +21,15 @@ def compose_version_name(prefix: str, major: int, minor: int, suffix: str) -> st
     return version_label(" ".join(part for part in (prefix.strip(), f"{major}.{minor}", suffix.strip()) if part))
 
 
+def _version_token(text: str) -> re.Match[str] | None:
+    """Prefer a dotted version over a year or digits in a product name."""
+    return re.search(r"(?<!\w)V?\d+\.\d+(?:\.\d+)?(?!\d)", text, re.IGNORECASE) or NUMERIC_VERSION.search(text)
+
+
 def split_version_name(value: str) -> tuple[str, int, int, str]:
-    """Restore optional text around the first numeric version in a release name."""
+    """Restore optional text around the version in a release name."""
     text = str(value).strip()
-    match = NUMERIC_VERSION.search(text)
+    match = _version_token(text)
     if not match:
         return (text, 1, 0, "")
     major, minor = numeric_version_parts(match.group())
@@ -33,7 +38,8 @@ def split_version_name(value: str) -> tuple[str, int, int, str]:
 
 def numeric_version_parts(value: str) -> tuple[int, int]:
     """Seed numeric controls from a version or a number within a release name."""
-    match = NUMERIC_VERSION.search(str(value))
+    token = _version_token(str(value))
+    match = NUMERIC_VERSION.fullmatch(token.group()) if token else None
     if not match:
         return (1, 0)
     major, minor = (int(part or 0) for part in match.groups())
